@@ -68,6 +68,12 @@
   .daynav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
   .daynav button{background:var(--card);border:1px solid var(--line);color:var(--ink2);width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer}
   .daynav .d{text-align:center;font-size:13px;color:var(--ink2);letter-spacing:.08em}
+  .daynav .d{cursor:pointer}
+  .daynav .datepick{display:inline-block;width:auto;height:auto;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer}
+  .pen-group{border-top:1px dashed var(--line);padding:10px 0}
+  .pen-group summary{cursor:pointer;color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+  .pen-group summary small{color:var(--ink2);font-size:12px}
+  .pen-group .shot{margin-top:8px}
   .daynav .d b{display:block;font-family:var(--serif);font-weight:500;font-size:16px;color:var(--ink);letter-spacing:.06em}
   .backtoday{display:block;margin:-4px auto 12px;background:none;border:none;font-size:12px;color:var(--tea);cursor:pointer}
   .backtoday[hidden]{display:none}
@@ -268,7 +274,7 @@
   <section class="view" id="v-today">
     <div class="daynav">
       <button id="prev" aria-label="前一天">‹</button>
-      <div class="d"><b id="dTitle">—</b><span id="dSub"></span></div>
+      <div class="d"><b><button class="datepick" id="dTitle" aria-label="選擇日期">—</button></b><span id="dSub"></span></div>
       <button id="next" aria-label="後一天">›</button>
     </div>
     <button class="backtoday" id="backToday" hidden>回到今天</button>
@@ -554,9 +560,9 @@ function renderToday(){
   $("backToday").hidden = id===t;
 
   // 日誌卡
-  const w=weightInfo(id), sl=shotLines(id);
+  const w=weightInfo(id), sl=shotLines(id).slice(-2);
   $("journal").innerHTML=`<div class="jtitle">📝${md(id)} 猛健樂紀錄${n?" DAY"+n:""}</div>
-    ${sl.length?`<div class="jshot">${sl.map(esc).join("<br>")}</div>`:""}
+    ${sl.length?`<div class="jshot">${sl.map(esc).join("<br>")}<button class="more" id="fullShots">查看完整施打紀錄 ›</button></div>`:""}
     <div class="jweight tap" id="jw"><span>初始體重：</span><div>${kgf(G("startWeight"))} kg</div>
       <span>目標體重：</span><div>${kgf(G("goalWeight"))} kg</div>
       <span>今日體重：</span><div>${w?`${kgf(w.kg)} kg${w.diff!=null?` <span class="${w.diff>0?"up":"down"}">（${sgn(w.diff)}）</span>`:""}`:`<span>未測量・點這裡輸入</span>`}</div>
@@ -671,6 +677,9 @@ function renderCalendar(){
     h+=`<button class="cell ${dy?"has":""} ${id===t?"today":""}" data-day="${id}" ${id>t?"disabled":""}>${d}${dy?`<span class="dot" style="background:${dayColor(dy)||"var(--line)"}"></span><span class="kc">${k?fmt(k):""}</span>`:""}</button>`; }
   $("cal").innerHTML=h;
 }
+function openDatePicker(){
+  openSheet("選擇日期",`<label class="f"><span>查看哪一天的日記</span><input type="date" id="jumpDate" value="${S.sel}" max="${todayStr()}"></label>`,async el=>{const id=el.querySelector("#jumpDate").value;if(!id||id>todayStr())throw userErr("請選擇今天或之前的日期");setSel(id);},"查看");
+}
 function renderWeeks(){
   const f=firstShot()||S.settings.startDate, t=todayStr();
   const nowK=Math.floor(diffDays(t,f)/7); if(nowK<0){ $("weeks").innerHTML=`<div class="empty">還沒有紀錄</div>`; return; }
@@ -682,9 +691,13 @@ function renderWeeks(){
     const exd=ds7.filter(d=>(d.exercises||[]).length||d.exercise).length;
     const ws=weightsArr().filter(w=>w.id>=st&&w.id<=en), wch=ws.length>1?num(ws[ws.length-1].kg)-num(ws[0].kg):null;
     const sh=pens.find(x=>x.id>=st&&x.id<=en);
+    const water=ds7.filter(d=>d.waterMl!=null||String(d.water||"").trim());
+    const steps=ds7.filter(d=>d.steps!=null&&String(d.steps).trim());
+    const bm=ds7.filter(d=>String(d.bm||"").trim());
+    const avg=(a,f)=>a.length?fmt(a.reduce((s,d)=>s+f(d),0)/a.length):"—";
     h+=`<div class="wk"><div class="wk-h"><b>第 ${k+1} 週</b>${k===nowK?`<span class="now">進行中</span>`:""}<span class="wk-d">${md(st)} – ${md(en)}</span></div>
       <div class="wk-s"><div><span>平均熱量</span><b>${rec.length?fmt(ak):"—"}</b></div><div><span>平均蛋白質</span><b>${rec.length?fmt(ap):"—"}</b><small>g</small></div><div><span>記錄</span><b>${rec.length}</b><small>天</small></div><div><span>運動</span><b>${exd}</b><small>天</small></div></div>
-      <div class="wk-f">${sh?`💉 ${penLabel(sh)}${sh.dose?"・"+esc(sh.dose):""}`:"💉 —"}<span>${wch!=null?`體重 ${sgn(wch)} kg`:""}</span></div></div>`;
+      <div class="wk-f">💦 平均 ${avg(water,waterMl)} ml（${water.length} 天）</div><div class="wk-f">🚶🏻‍♀️ 平均 ${avg(steps,d=>num(d.steps))} 步（${steps.length} 天）</div><div class="wk-f">🚽 排便紀錄 ${bm.length} 天</div><button class="more" data-copyweek="${st}">📋 複製本週紀錄給教練</button><div class="wk-f">${sh?`💉 ${penLabel(sh)}${sh.dose?"・"+esc(sh.dose):""}`:"💉 —"}<span>${wch!=null?`體重 ${sgn(wch)} kg`:""}</span></div></div>`;
   }
   $("weeks").innerHTML=h;
 }
@@ -703,7 +716,12 @@ function renderShots(){
     <div class="pen"><span>目前這一針（${CIRC[last.pen-1]||last.pen}）</span><div class="pdots">${[1,2,3,4].map(i=>`<i class="pd ${i<=used?"on":""}"></i>`).join("")}</div><span>已打 ${used} 劑</span></div>
     ${lastSite?`<div class="hint">📍 上次打在「${esc(lastSite)}」${sug?`，這次可以換「${sug}」`:"，這次記得換個位置"}</div>`:""}
     <button class="btn ghost" id="editNext" style="margin-top:12px">調整下次預定日期</button>`;
-  $("shots").innerHTML=[...sh].reverse().map(x=>`<div class="shot" data-s="${x.id}"><div class="no"><span>${x.kind==="residual"?"殘劑":`第<b>${x.penDose}</b>劑`}</span></div><div><div>${mdw(x.id)}・${penLabel(x)}</div><div class="sm">${[x.penStrength?"規格 "+esc(x.penStrength):"規格待補", x.actualDose?"實際 "+esc(x.actualDose):"實際劑量未確認", x.site?"部位 "+esc(x.site):""].filter(Boolean).join("・")}</div>${x.note?`<div class="sm">${esc(x.note)}</div>`:""}</div></div>`).join("");
+  const opened=new Set(Array.from($("shots").querySelectorAll("details[open]")).map(e=>e.dataset.pen));
+  const seen=new Set(Array.from($("shots").querySelectorAll("details")).map(e=>e.dataset.pen));
+  const groups=[...new Set(sh.map(x=>x.pen))].reverse();
+  const row=x=>`<div class="shot" data-s="${x.id}"><div class="no"><span>${x.kind==="residual"?"殘劑":`第<b>${x.penDose}</b>劑`}</span></div><div><div>${mdw(x.id)}・${penLabel(x)}</div><div class="sm">${[x.penStrength?"規格 "+esc(x.penStrength):"規格待補", x.actualDose?"實際 "+esc(x.actualDose):"實際劑量未確認", x.site?"部位 "+esc(x.site):""].filter(Boolean).join("・")}</div>${x.note?`<div class="sm">${esc(x.note)}</div>`:""}</div></div>`;
+  $("shots").innerHTML=groups.map(p=>{const a=sh.filter(x=>x.pen===p),spec=a.find(x=>x.penStrength)?.penStrength||"規格待補",regular=a.filter(x=>x.kind==="regular").length;return `<details class="pen-group" data-pen="${p}" ${opened.has(String(p))||(!seen.has(String(p))&&p===last.pen)?"open":""}><summary>第 ${p} 支・${esc(spec)} <small>（${regular} 劑${a.length>regular?"＋殘劑":""}）・${md(a[0].id)} – ${md(a[a.length-1].id)}</small></summary>${[...a].reverse().map(row).join("")}</details>`;}).join("");
+  
   // 打針後第 N 天的副作用次數
   const cnt=Array(8).fill(0), tot=Array(8).fill(0);
   Object.values(S.days).forEach(d=>{ const ls=lastShotBefore(d.id); if(!ls) return; const k=diffDays(d.id,ls.id); if(k<0||k>7) return; tot[k]++; if(hasSE(d)) cnt[k]++; });
@@ -944,6 +962,8 @@ document.addEventListener("click", guard(async e=>{
   if(q("#pwLoginBtn")) return pwLogin();
   if(q("#forgotBtn")) return forgotPw();
   if(q("#setPwBtn")) return openSetPw();
+  if(q("#dTitle")) return openDatePicker();
+  if(q("#fullShots")) {location.hash="shot";return;}
   if(q("#prev")) return setSel(addDays(S.sel,-1));
   if(q("#next")) return S.sel<todayStr()&&setSel(addDays(S.sel,1));
   if(q("#backToday")) return setSel(todayStr());
@@ -964,6 +984,7 @@ document.addEventListener("click", guard(async e=>{
   if(q("#seNote")) return openSeNote();
   if(q("[data-extra]")) return openExtra(q("[data-extra]").dataset.extra);
   if(q("#copyBtn")) return copyText(journalText(S.sel),"已複製 ✓ 去日誌貼上吧");
+  if(q("[data-copyweek]")){const st=q("[data-copyweek]").dataset.copyweek;const ids=Array.from({length:7},(_,i)=>addDays(st,i)).filter(id=>id<=todayStr()&&(S.days[id]||S.weights[id]||S.shots[id]));return copyText(ids.length?ids.map(journalText).join("\n\n"):"本週尚無紀錄","已複製本週紀錄");}
   if(q("#wMore")){ S.wOpen=!S.wOpen; return renderRecords(); }
   if(q("#addW")) return openWeight(null);
   if(q("[data-w]")) return openWeight(q("[data-w]").dataset.w);
