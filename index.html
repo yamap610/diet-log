@@ -498,12 +498,12 @@ function penInfo(){
     if(p>0 && p!==pen){pen=p;d=0;strength="";}
     if(!residual){
       if(pd>=1&&pd<=4)d=pd;
-      else {if(d>=4){pen++;d=0;strength="";}d++;}
+      else {if(d>=4){if(p===pen){d=0;}else {pen++;d=0;strength="";}}d++;}
     } else d=4;
     const actual=s.actualDose!=null?String(s.actualDose):residual?"":String(s.dose||"");
-    const spec=s.penStrength!=null?String(s.penStrength):residual?strength:String(s.dose||"").replace(/\s+/g,"");
+    const spec=s.penStrength!=null?String(s.penStrength):residual?strength:(strength||String(s.dose||"").replace(/\s+/g,""));
     if(spec)strength=spec;
-    return {...s,pen,penDose:d,kind:residual?"residual":"regular",penStrength:spec||strength,actualDose:actual};
+    return {...s,pen,penDose:d,kind:residual?"residual":"regular",penStrength:spec,actualDose:actual};
   });
 }
 const penLabel = x => `第${CN[x.pen-1]||x.pen}針・${x.kind==="residual"?"殘劑":`第${CN[x.penDose-1]||x.penDose}劑`}`;
@@ -875,8 +875,8 @@ function parsePaste(text){
         const p=Number(rest[3]), spec=rest[4], k=rest[5], next=rest[6]||"";
         if(!Number.isInteger(p)||p<1||!["1","2","3","4","殘劑"].includes(k)|| (next&&(!/^\d{4}-\d{2}-\d{2}$/.test(next)||next<=id))){out.push({line,err:"注射筆編號、劑次或預定日期不正確"});return;}
         Object.assign(data,{pen:p,penStrength:spec,actualDose:rest[0]||"",kind:k==="殘劑"?"residual":"regular",penDose:k==="殘劑"?4:Number(k)});
-        if(next)data.nextDate=next;
-      }else if(S.shots[id]?.kind){out.push({line,err:"此筆已有新版施打紀錄，請從猛健樂頁面編輯或使用完整格式"});return;}
+        if(rest.length>=7)data.nextDate=next;
+      }else if(rest.length>3){out.push({line,err:"新版施打格式缺少欄位"});return;}else if(S.shots[id]?.kind){out.push({line,err:"此筆已有新版施打紀錄，請從猛健樂頁面編輯或使用完整格式"});return;}
       out.push({id,kind,label:`${md(id)} 打針 ${rest.filter(Boolean).join("・")}`,data});return;
     }
     out.push({id,kind,label:`${md(id)} ${kindName}：${rest.join(" ")}`,data:rest.join(" ")});
