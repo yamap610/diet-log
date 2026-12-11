@@ -491,21 +491,41 @@ function hasSE(d){ const s=d.sideEffects; return !!((s&&(s.items?.length||s.note
 
 /* ===== 猛健樂：第幾針第幾劑（每針約 4 劑） ===== */
 function penInfo(){
-  let pen=1, d=0;
-  return sorted(S.shots).map(s=>{ if(num(s.pen)>0){ pen=num(s.pen); d=num(s.penDose)>0?num(s.penDose):d+1; } else { d++; if(d>4){pen++; d=1;} } return {...s,pen,penDose:d}; });
+  let pen=1, d=0, strength="";
+  return sorted(S.shots).map(s=>{
+    const residual=s.kind==="residual"||(!s.kind&&(num(s.penDose)>4||/殘劑/.test(String(s.dose||"")+" "+String(s.note||""))));
+    const p=num(s.pen), pd=num(s.penDose);
+    if(p>0 && p!==pen){pen=p;d=0;strength="";}
+    if(!residual){
+      if(pd>=1&&pd<=4)d=pd;
+      else {if(d>=4){if(p===pen){d=0;}else {pen++;d=0;strength="";}}d++;}
+    } else d=4;
+    const actual=s.actualDose!=null?String(s.actualDose):residual?"":String(s.dose||"");
+    const spec=s.penStrength!=null?String(s.penStrength):residual?strength:(strength||String(s.dose||"").replace(/\s+/g,""));
+    if(spec)strength=spec;
+    return {...s,pen,penDose:d,kind:residual?"residual":"regular",penStrength:spec,actualDose:actual};
+  });
 }
-const penLabel = x => `第${CN[x.pen-1]||x.pen}針・第${CN[x.penDose-1]||x.penDose}劑`;
+const penLabel = x => `第${CN[x.pen-1]||x.pen}針・${x.kind==="residual"?"殘劑":`第${CN[x.penDose-1]||x.penDose}劑`}`;
+function nextShot(last){
+  const newPen=last.kind==="residual"||last.penDose>=4;
+  const plan=last.nextDate&&last.nextDate>last.id?last.nextDate:addDays(last.id,7);
+  return {id:plan,pen:newPen?last.pen+1:last.pen,penDose:newPen?1:last.penDose+1,kind:"regular",penStrength:newPen?"":last.penStrength,actualDose:""};
+}
+const shotSpec=x=>String(x.penStrength||"").replace(/\s+/g,"");
+const shotActual=x=>String(x.actualDose||"").replace(/\s+/g,"");
+function shotLine(x,ok){
+  const spec=shotSpec(x), actual=shotActual(x);
+  const label=x.kind==="residual"?"殘劑":`第${CN[x.penDose-1]||x.penDose}劑`;
+  const extra=ok?(actual?(actual!==spec?`（實際${actual}）`:""):"（劑量未確認）"):"";
+  return `💉 ${md(x.id)} ${CIRC[x.pen-1]||x.pen+"."}${spec||"規格待確認"}${label}${extra}${ok?"✅":""}`;
+}
 const firstShot = () => sorted(S.shots)[0]?.id;
 function dayN(id){ const f=firstShot(); return f&&id>=f ? diffDays(id,f)+1 : null; }
 function lastShotBefore(id){ return sorted(S.shots).filter(s=>s.id<=id).pop(); }
 function shotLines(id){
-  const all=penInfo(), done=all.filter(s=>s.id<=id); if(!done.length) return [];
-  const dz=s=>String(s.dose||"").replace(/\s+/g,"");
-  const line=(s,ok)=>`💉 ${md(s.id)} ${CIRC[s.pen-1]||""}${dz(s)}第${CN[s.penDose-1]||s.penDose}劑${ok?"✅":""}`;
-  const L=done.map(s=>line(s,true)), last=done[done.length-1];
-  let nx=all.find(s=>s.id>id);
-  if(!nx) nx={id:addDays(last.id,7), dose:last.dose, pen:last.penDose>=4?last.pen+1:last.pen, penDose:last.penDose>=4?1:last.penDose+1};
-  L.push(line(nx,false)); return L;
+  const all=penInfo(), done=all.filter(s=>s.id<=id); if(!done.length)return [];
+  return [...done.map(s=>shotLine(s,true)),shotLine(all.find(s=>s.id>id)||nextShot(done[done.length-1]),false)];
 }
 
 /* ===== 體重 ===== */
@@ -675,16 +695,15 @@ function renderWeeks(){
 function renderShots(){
   const sh=penInfo();
   if(!sh.length){ $("shotNext").innerHTML=`<div class="empty">還沒有施打紀錄，按下面的「＋ 新增」</div>`; $("shots").innerHTML=""; $("seTable").innerHTML=`<div class="empty">打針後記錄副作用，這裡會整理出來</div>`; return; }
-  const last=sh[sh.length-1], nd=addDays(last.id,7), left=diffDays(nd,todayStr());
+  const last=sh[sh.length-1], nx=nextShot(last), nd=nx.id, left=diffDays(nd,todayStr());
   const cd=left>0?`還有 <b>${left}</b> 天`:left===0?`<b>今天</b>`:`已過 <b>${-left}</b> 天`;
-  const nx=last.penDose>=4?{pen:last.pen+1,penDose:1}:{pen:last.pen,penDose:last.penDose+1};
-  const used=sh.filter(x=>x.pen===last.pen).length;
+  const used=new Set(sh.filter(x=>x.pen===last.pen&&x.kind!=="residual").map(x=>x.penDose)).size;
   const lastSite=[...sh].reverse().find(x=>x.site)?.site, si=SITES.indexOf(lastSite), sug=si>=0?SITES[(si+1)%SITES.length]:"";
   $("shotNext").innerHTML=`<div class="shot-next"><div><span>下一劑・${penLabel(nx)}</span><b>${mdw(nd)}</b></div><div class="cd"><span>倒數</span>${cd}</div></div>
-    <div class="pen"><span>目前這一針（${CIRC[last.pen-1]||last.pen}）</span><div class="pdots">${[1,2,3,4].map(i=>`<i class="pd ${i<=used?"on":""}"></i>`).join("")}${used>4?`<i class="pd on"></i>`:""}</div><span>已打 ${used} 劑</span></div>
+    <div class="pen"><span>目前這一針（${CIRC[last.pen-1]||last.pen}）</span><div class="pdots">${[1,2,3,4].map(i=>`<i class="pd ${i<=used?"on":""}"></i>`).join("")}</div><span>已打 ${used} 劑</span></div>
     ${lastSite?`<div class="hint">📍 上次打在「${esc(lastSite)}」${sug?`，這次可以換「${sug}」`:"，這次記得換個位置"}</div>`:""}
-    ${last.penDose>=4?`<div class="hint">如果這一針還有殘劑，就是第${CN[last.pen-1]}針・第五劑</div>`:""}`;
-  $("shots").innerHTML=[...sh].reverse().map(x=>`<div class="shot" data-s="${x.id}"><div class="no"><span>第<b>${x.penDose}</b>劑</span></div><div><div>${mdw(x.id)}・${penLabel(x)}</div><div class="sm">${[x.dose?"劑量 "+esc(x.dose):"劑量待補", x.site?"部位 "+esc(x.site):""].filter(Boolean).join("・")}</div>${x.note?`<div class="sm">${esc(x.note)}</div>`:""}</div></div>`).join("");
+    <button class="btn ghost" id="editNext" style="margin-top:12px">調整下次預定日期</button>`;
+  $("shots").innerHTML=[...sh].reverse().map(x=>`<div class="shot" data-s="${x.id}"><div class="no"><span>${x.kind==="residual"?"殘劑":`第<b>${x.penDose}</b>劑`}</span></div><div><div>${mdw(x.id)}・${penLabel(x)}</div><div class="sm">${[x.penStrength?"規格 "+esc(x.penStrength):"規格待補", x.actualDose?"實際 "+esc(x.actualDose):"實際劑量未確認", x.site?"部位 "+esc(x.site):""].filter(Boolean).join("・")}</div>${x.note?`<div class="sm">${esc(x.note)}</div>`:""}</div></div>`).join("");
   // 打針後第 N 天的副作用次數
   const cnt=Array(8).fill(0), tot=Array(8).fill(0);
   Object.values(S.days).forEach(d=>{ const ls=lastShotBefore(d.id); if(!ls) return; const k=diffDays(d.id,ls.id); if(k<0||k>7) return; tot[k]++; if(hasSE(d)) cnt[k]++; });
@@ -716,6 +735,7 @@ ${md(todayStr())}｜心情｜🙂
 ${md(todayStr())}｜副作用｜胃脹（輕）
 ${md(todayStr())}｜教練的話｜蛋白質達標了 👏
 ${md(todayStr())}｜打針｜2.5 mg｜肚子左｜備註
+新版完整格式：日期｜打針｜實際劑量（未知留空）｜部位｜備註｜注射筆編號｜注射筆規格｜劑次（1～4或殘劑）｜下次預定日期（可省略，YYYY-MM-DD）
 
 我的目標：每天 ${fmt(G("kcalGoal"))} 大卡（不要低於 1,200）、蛋白質 ${fmt(G("proteinGoal"))} g、喝水 ${fmt(G("waterGoal"))} ml。語氣像朋友一樣鼓勵我，有問題直接說，用繁體中文。`;
 function renderSettings(){
@@ -787,13 +807,30 @@ function openWeight(id){
 }
 function openShot(id){
   const s=id?S.shots[id]:null, pi=id?penInfo().find(x=>x.id===id):null;
+  const last=penInfo().pop(), nx=last?nextShot(last):{pen:1,penDose:1,penStrength:""};
+  const p=pi||nx;
   openSheet(id?`施打 ${mdw(id)}`:"新增施打紀錄",
-    `${id?"":fld("日期","date",todayStr(),"","date")}<div class="f2">${fld("劑量","dose",s?s.dose:(sorted(S.shots).pop()?.dose||"2.5 mg"))}${sel("部位","site",s?s.site:"",["",...SITES])}${fld("第幾針","pen",pi?pi.pen:"","空白＝自動","number")}${fld("這一針第幾劑","penDose",pi?pi.penDose:"","空白＝自動","number")}</div>${area("副作用／備註","note",s?s.note:"")}`,
-    async el=>{ const d=id||val(el,"date"); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw userErr("請選日期");
-      const data={dose:val(el,"dose"),site:val(el,"site"),note:val(el,"note")}; const p=num(val(el,"pen")), pd=num(val(el,"penDose")); if(p>0) data.pen=p; if(pd>0) data.penDose=pd;
-      await setDoc(dref("shots",d),data); },
-    s?async()=>{ await deleteDoc(dref("shots",id)); }:null);
+    `${fld("日期","date",id||todayStr(),"","date")}<div class="f2">${fld("注射筆規格（mg）","strength",String(p.penStrength||"").replace(/\s*mg/i,""),"例：5","number")}${fld("實際施打劑量（mg）","actual",String(pi?.actualDose||"").replace(/\s*mg/i,""),"未知請留空","number")}${fld("第幾針","pen",p.pen,"","number")}${sel("施打類型","kind",p.kind==="residual"?"殘劑":String(p.penDose),["1","2","3","4","殘劑"])}${sel("部位","site",s?s.site:"",["",...SITES])}${fld("下次預定日期","nextDate",s?.nextDate||"","","date")}</div>${area("副作用／備註","note",s?s.note:"")}<div class="mnote">殘劑僅供歷史紀錄；實際劑量不明請留空。預定日期依醫囑設定。</div>`,
+    async el=>{
+      const d=val(el,"date"), n=val(el,"nextDate"), p=Number(val(el,"pen")), kind=val(el,"kind"), spec=val(el,"strength"), actual=val(el,"actual");
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>todayStr())throw userErr("請選擇已施打的日期");
+      if(n&&n<=d)throw userErr("下次日期必須晚於施打日期");
+      if(!Number.isInteger(p)||p<1)throw userErr("請輸入正確的注射筆編號");
+      if((spec&&!(Number(spec)>0))||(actual&&!(Number(actual)>0)))throw userErr("請輸入正確的劑量或留空");
+      if(d!==id&&S.shots[d])throw userErr("這天已有施打紀錄，請先編輯原紀錄");
+      const data={...(s||{}),dose:actual?actual+" mg":"",actualDose:actual?actual+" mg":"",penStrength:spec?spec+" mg":"",site:val(el,"site"),note:val(el,"note"),pen:p,penDose:kind==="殘劑"?4:Number(kind),kind:kind==="殘劑"?"residual":"regular",nextDate:n};
+      delete data.id;
+      const batch=writeBatch(db);batch.set(dref("shots",d),data);if(id&&id!==d)batch.delete(dref("shots",id));await batch.commit();
+    },s?async()=>{await deleteDoc(dref("shots",id));}:null);
 }
+function openNext(){
+  const last=penInfo().pop();if(!last)return;
+  openSheet("調整下次預定日期",fld("日期","date",nextShot(last).id,"","date"),async el=>{
+    const d=val(el,"date");if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<=last.id)throw userErr("請選擇晚於上次施打的日期");
+    await setDoc(dref("shots",last.id),{nextDate:d},{merge:true});
+  });
+}
+
 const EXTRA_LABEL={steps:["🚶🏻‍♀️ 步行","例：3,200"],bm:["🚽 排便","有的話填 ⭕️"],supplement:["💊 保健","例：鐵"],sleep:["😴 睡眠","例：睡 7 小時，醒 2 次"]};
 function openExtra(k){ const id=S.sel, d=day(id), [l,ph]=EXTRA_LABEL[k];
   openSheet(`${l}・${md(id)}`, fld(l.replace(/^\S+\s/,""),"v",d[k],ph), async el=>{ await saveDay(id,{[k]:val(el,"v")}); }); }
@@ -832,7 +869,16 @@ function parsePaste(text){
     if(kind==="weight"){ const kg=num(rest[0]); if(!(kg>20&&kg<300)){ out.push({line,err:"體重數字不對"}); return; } out.push({id,kind,label:`${md(id)} 體重 ${kgf(kg)} kg`,data:{kg,note:rest[1]||""}}); return; }
     if(kind==="water"){ const ml=num(rest[0]); out.push({id,kind,label:`${md(id)} 喝水 ${fmt(ml)} ml`,data:ml}); return; }
     if(kind==="exercise"){ const t=rest.join(" "), mm=t.match(/(\d+)\s*分/); out.push({id,kind,label:`${md(id)} 運動 ${t}`,data:{type:t.replace(/\d+\s*分(鐘)?/,"").trim()||"運動",min:mm?num(mm[1]):0}}); return; }
-    if(kind==="shot"){ out.push({id,kind,label:`${md(id)} 打針 ${rest.filter(Boolean).join("・")}`,data:{dose:rest[0]||"",site:rest[1]||"",note:rest[2]||""}}); return; }
+    if(kind==="shot"){
+      const data={dose:rest[0]||"",site:rest[1]||"",note:rest[2]||""};
+      if(rest.length>=6){
+        const p=Number(rest[3]), spec=rest[4], k=rest[5], next=rest[6]||"";
+        if(!Number.isInteger(p)||p<1||!["1","2","3","4","殘劑"].includes(k)|| (next&&(!/^\d{4}-\d{2}-\d{2}$/.test(next)||next<=id))){out.push({line,err:"注射筆編號、劑次或預定日期不正確"});return;}
+        Object.assign(data,{pen:p,penStrength:spec,actualDose:rest[0]||"",kind:k==="殘劑"?"residual":"regular",penDose:k==="殘劑"?4:Number(k)});
+        if(rest.length>=7)data.nextDate=next;
+      }else if(rest.length>3){out.push({line,err:"新版施打格式缺少欄位"});return;}else if(S.shots[id]?.kind){out.push({line,err:"此筆已有新版施打紀錄，請從猛健樂頁面編輯或使用完整格式"});return;}
+      out.push({id,kind,label:`${md(id)} 打針 ${rest.filter(Boolean).join("・")}`,data});return;
+    }
     out.push({id,kind,label:`${md(id)} ${kindName}：${rest.join(" ")}`,data:rest.join(" ")});
   });
   return out;
@@ -923,6 +969,7 @@ document.addEventListener("click", guard(async e=>{
   if(q("[data-w]")) return openWeight(q("[data-w]").dataset.w);
   if(q("#mPrev")||q("#mNext")){ let {y,m}=S.month; m+=q("#mPrev")?-1:1; if(m<0){m=11;y--;} if(m>11){m=0;y++;} S.month={y,m}; return renderCalendar(); }
   if(q("[data-day]")){ S.sel=q("[data-day]").dataset.day; location.hash="today"; return; }
+  if(q("#editNext")) return openNext();
   if(q("#addS")) return openShot(null);
   if(q("[data-s]")) return openShot(q("[data-s]").dataset.s);
   if(q("#editGoals")||q("[data-goals]")) return openGoals();

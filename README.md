@@ -64,7 +64,9 @@ dietlog_users/yui/days/{YYYY-MM-DD}
     notes: ["教練的話"]
     （舊網頁匯入的欄位：water、exercise、sideEffect 為文字，App 仍會顯示）
 dietlog_users/yui/weights/{YYYY-MM-DD}   { kg, note }
-dietlog_users/yui/shots/{YYYY-MM-DD}     { dose, site, note, pen, penDose }
+dietlog_users/yui/shots/{YYYY-MM-DD}     { dose, site, note, pen, penDose, penStrength, actualDose, kind, nextDate }
 ```
 
 備份檔（JSON）格式：`{ app, exportedAt, settings, days: [{id, ...}], weights: [{id, ...}], shots: [{id, ...}] }`，和舊的 claude.ai 網頁備份檔相容。
+
+施打紀錄新版欄位：`penStrength` 為筆規格，`actualDose` 為實際施打劑量（未知空字串），`kind` 為 `regular` 或 `residual`，`nextDate` 為下次預定日期（可空白）。殘劑只供歷史紀錄，不算正式劑次。原本 `dose` 欄保留相容性。
